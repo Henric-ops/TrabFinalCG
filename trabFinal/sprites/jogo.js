@@ -1,6 +1,6 @@
 const LARG_TELA = 850;
 const ALT_TELA = 650;
-const VEL_ANDAR = 3.6;
+const VEL_ANDAR = 216;
 const LARG_HEROI = 32;
 const ALT_HEROI = 48;
 const TAMANHO_PEDRA = 42;
@@ -8,7 +8,7 @@ const TEMPO_FASE = 180;
 const PONTOS_DIAMANTE = 100;
 const ELEVADOR_CIMA = 347;
 const ELEVADOR_BAIXO = 455;
-const VEL_ELEVADOR = 2;
+const VEL_ELEVADOR = 120;
 
 function carregarImagem(caminho) {
   const img = new Image();
@@ -75,6 +75,7 @@ class MeuJogo extends JS_CG_2D_API {
       pular: this.carregarFrames("firePulando", 5, "pular"),
       cair: this.carregarFrames("fireCair", 5, "cair"),
     };
+    this.imgMenu = carregarImagem("images/menu.png");
     this.imgDiamantes = carregarImagem("diamante/diamante_vermelho.png");
     this.imgPortaAberta = carregarImagem("images/porta_aberta.png");
     this.imgPortaFechada = carregarImagem("images/porta_fechada.png");
@@ -95,17 +96,17 @@ class MeuJogo extends JS_CG_2D_API {
     EfeitosSonoros.volumeSom("diamante", 0.55);
 
     this.teclas = {};
-    // Se a janela perder o foco com uma tecla apertada, o herói não fica "andando sozinho".
     window.addEventListener("blur", () => {
       this.teclas = {};
     });
-    this.iniciarFase();
+    this.estado = "menu";
   }
 
   iniciarFase() {
     this.pararTimer("relogio");
     this.pararTimer("fimFase");
 
+    this.teclas = {};
     this.estado = "jogando";
     this.pontos = 0;
     this.tempo = TEMPO_FASE;
@@ -133,13 +134,13 @@ class MeuJogo extends JS_CG_2D_API {
       new Retangulo2D(700, 628, 150, 22),
       new Retangulo2D(0, 542, 250, 22),
       new Retangulo2D(750, 563, 100, 65),
-      new Retangulo2D(125, 455, 225, 22), // o vão à esquerda (x 25-125) é por onde o elevador sobe/desce
+      new Retangulo2D(125, 455, 225, 22),
       new Retangulo2D(300, 477, 200, 22),
       new Retangulo2D(500, 490, 120, 9),
       new Retangulo2D(620, 477, 100, 22),
       new Retangulo2D(125, 347, 700, 22),
       new Retangulo2D(0, 173, 150, 87),
-      new Retangulo2D(425, 238, 150, 22), // degrau do corredor de cima (antes 43px: não sobrava espaço para o herói passar)
+      new Retangulo2D(425, 238, 150, 22),
       new Retangulo2D(0, 260, 725, 22),
       new Retangulo2D(225, 87, 100, 22),
       new Retangulo2D(325, 87, 100, 65),
@@ -150,7 +151,6 @@ class MeuJogo extends JS_CG_2D_API {
     ];
 
     // Plataforma móvel acionada pela alavanca.
-    // Elevador: em cima (y 347) fica alinhado com o piso de cima; embaixo (y 455) alinhado com o piso da alavanca.
     this.plataformaAlavanca = new Retangulo2D(25, ELEVADOR_CIMA, 100, 22);
     this.plataformaBotao = new Retangulo2D(725, 260, 100, 22);
     this.plataformas.push(this.plataformaAlavanca, this.plataformaBotao);
@@ -176,14 +176,12 @@ class MeuJogo extends JS_CG_2D_API {
     this.totalDiamantes = this.diamantes.length;
     this.coletados = 0;
 
-    // Fogo é seguro para o Fireboy; água e poços verdes são fatais.
     this.rios = [
       { x: 300, y: 628, largura: 150, altura: 22, tipo: "fogo", fase: 0 },
       { x: 550, y: 628, largura: 150, altura: 22, tipo: "agua", fase: 1 },
       { x: 500, y: 477, largura: 120, altura: 13, tipo: "perigo", fase: 2 },
     ];
 
-    // A alavanca fica colada no elevador: dá para acioná-la de cima dele também.
     this.alavanca = { x: 135, y: 425, largura: 34, altura: 30 };
     this.botaoRoxo = { x: 275, y: 325, largura: 42, altura: 15 };
     this.botaoVerde = { x: 650, y: 462, largura: 42, altura: 15 };
@@ -196,7 +194,7 @@ class MeuJogo extends JS_CG_2D_API {
     });
   }
 
-  atualizar() {
+  atualizar(dt) {
     this.quadro++;
     if (this.estado !== "jogando") return;
 
@@ -209,7 +207,7 @@ class MeuJogo extends JS_CG_2D_API {
     if (direita && !esquerda) movimento = 1;
     if (movimento !== 0) this.direcao = movimento;
 
-    this.moverHeroiX(movimento * VEL_ANDAR);
+    this.moverHeroiX(movimento * VEL_ANDAR * dt);
 
     if (pular && !this.puloSegurado && this.heroi.isNoChao()) {
       this.heroi.pular();
@@ -217,33 +215,31 @@ class MeuJogo extends JS_CG_2D_API {
     }
     this.puloSegurado = !!pular;
 
-    // Elevador da alavanca: sobe e desce (leva o Fireboy junto se ele estiver em cima).
     this.moverPlataforma(
       this.plataformaAlavanca,
       this.plataformaMovelDestino,
-      VEL_ELEVADOR,
+      VEL_ELEVADOR * dt,
     );
 
-    // A barra roxa desce até ficar alinhada com o piso (y 347), abrindo a passagem para o andar de cima.
-    // (Se parasse em 325 o degrau de 22px não poderia ser vencido: só há 17px de folga até o teto.)
     if (this.botaoRoxoAtivo) {
-      this.moverPlataforma(this.plataformaBotao, ELEVADOR_CIMA, 2);
+      this.moverPlataforma(
+        this.plataformaBotao,
+        ELEVADOR_CIMA,
+        VEL_ELEVADOR * dt,
+      );
     }
 
     this.heroi.setPlataformas(this.plataformas);
     this.heroi.atualizar();
 
-    // Mantém o personagem dentro dos limites do cenário.
     this.heroi.x = Math.max(25, Math.min(825 - LARG_HEROI, this.heroi.x));
 
-    // Pedra que cai ao ser alcançada, baseada no obstáculo do nível original.
     if (!this.pedraCaiu && this.heroi.x > 440 && this.heroi.y < 230) {
       this.pedraCaiu = true;
     }
     if (this.pedraCaiu && !this.pedraParou) {
       this.pedraVelY = Math.min(this.pedraVelY + 0.35, 8);
       this.pedraY += this.pedraVelY;
-      // Para em cima da primeira plataforma que encontrar.
       for (const p of this.plataformas) {
         const sobrepoeX =
           this.pedraX + TAMANHO_PEDRA > p.x && this.pedraX < p.x + p.largura;
@@ -258,7 +254,6 @@ class MeuJogo extends JS_CG_2D_API {
         }
       }
     }
-    // A pedra só machuca enquanto está caindo.
     if (
       this.pedraCaiu &&
       !this.pedraParou &&
@@ -274,7 +269,6 @@ class MeuJogo extends JS_CG_2D_API {
       return;
     }
 
-    // Coleta dos cristais de fogo.
     for (const d of this.diamantes) {
       if (
         !d.coletado &&
@@ -292,7 +286,6 @@ class MeuJogo extends JS_CG_2D_API {
       }
     }
 
-    // Botões ativados ao pisar neles.
     if (!this.botaoRoxoAtivo && this.colisao(this.heroi, this.botaoRoxo)) {
       this.botaoRoxoAtivo = true;
       EfeitosSonoros.tocarSom("alavanca");
@@ -302,7 +295,6 @@ class MeuJogo extends JS_CG_2D_API {
       EfeitosSonoros.tocarSom("alavanca");
     }
 
-    // A água e o poço verde eliminam o Fireboy. O rio de fogo é seguro.
     for (const rio of this.rios) {
       if (rio.tipo !== "fogo" && this.colisao(this.heroi, rio)) {
         this.perder(
@@ -314,7 +306,6 @@ class MeuJogo extends JS_CG_2D_API {
       }
     }
 
-    // A saída só conclui a fase depois de alcançar a porta de fogo.
     if (this.colisao(this.heroi, this.porta)) {
       this.vencer();
       return;
@@ -408,8 +399,6 @@ class MeuJogo extends JS_CG_2D_API {
     if (this.estado !== "jogando") this.iniciarFase();
   }
 
-  // Move uma plataforma em direção a "destinoY". Se o herói estiver em cima, ele vai junto;
-  // se a plataforma fosse esmagá-lo, ela para (nunca deixa o herói preso dentro do bloco).
   moverPlataforma(plat, destinoY, velocidade) {
     if (plat.y === destinoY) return;
     const h = this.heroi;
@@ -425,7 +414,6 @@ class MeuJogo extends JS_CG_2D_API {
     plat.y += dy;
     if (emCima) h.y += dy;
 
-    // O herói ficou encostado/dentro de alguma plataforma? Então desfaz o movimento.
     let esmagou = false;
     for (const p of this.plataformas) {
       if (p === plat && emCima) continue;
@@ -463,6 +451,11 @@ class MeuJogo extends JS_CG_2D_API {
   }
 
   desenhar() {
+    if (this.estado === "menu") {
+      this.desenharMenu();
+      return;
+    }
+
     this.limparTela("#17170d");
     this.desenharFundo();
     this.desenharPlataformas();
@@ -473,8 +466,34 @@ class MeuJogo extends JS_CG_2D_API {
     if (this.estado !== "jogando") this.desenharTelaFinal();
   }
 
+  desenharMenu() {
+    this.limparTela("#17170d");
+
+    if (this.imgMenu.complete && this.imgMenu.naturalWidth > 0) {
+      const escala = Math.min(
+        LARG_TELA / this.imgMenu.naturalWidth,
+        ALT_TELA / this.imgMenu.naturalHeight,
+      );
+      const largura = this.imgMenu.naturalWidth * escala;
+      const altura = this.imgMenu.naturalHeight * escala;
+      this.imagem(
+        this.imgMenu,
+        (LARG_TELA - largura) / 2,
+        (ALT_TELA - altura) / 2,
+        largura,
+        altura,
+      );
+    }
+
+    this.preenchimento("rgba(0, 0, 0, 0.72)");
+    this.retangulo(100, 550, 650, 58, Estilo.PREENCHIDO);
+    this.preenchimento("#fff1c0");
+    this.gc.textAlign = "center";
+    this.texto("Clique ou pressione ENTER para começar", 425, 587, 23, "bold");
+    this.gc.textAlign = "left";
+  }
+
   desenharFundo() {
-    // Templo em tons oliva, com paredes de blocos como no jogo de referência.
     this.preenchimento("#34351b");
     this.retangulo(0, 0, LARG_TELA, ALT_TELA, Estilo.PREENCHIDO);
     for (let y = 0; y < ALT_TELA; y += 50) {
@@ -522,13 +541,7 @@ class MeuJogo extends JS_CG_2D_API {
       if (d.coletado) continue;
       const flutua = Math.sin(this.quadro * 0.08 + d.x) * 3;
       if (this.imgDiamantes.complete && this.imgDiamantes.naturalWidth > 0) {
-        this.gc.drawImage(
-          this.imgDiamantes,
-          d.x,
-          d.y + flutua,
-          30,
-          27,
-        );
+        this.imagem(this.imgDiamantes, d.x, d.y + flutua, 30, 27);
       } else {
         this.preenchimento("#ff3328");
         this.triangulo(
@@ -543,7 +556,6 @@ class MeuJogo extends JS_CG_2D_API {
       }
     }
 
-    // Alavanca original do pacote.
     if (this.imgAlavanca.complete && this.imgAlavanca.naturalWidth > 0) {
       this.imagem(this.imgAlavanca, this.alavanca.x, this.alavanca.y, 42, 30);
     } else {
@@ -570,7 +582,6 @@ class MeuJogo extends JS_CG_2D_API {
       "#58b94d",
     );
 
-    // Porta de fogo no destino.
     const imagemPorta = this.portaAberta
       ? this.imgPortaAberta
       : this.imgPortaFechada;
@@ -583,7 +594,7 @@ class MeuJogo extends JS_CG_2D_API {
       Estilo.PREENCHIDO,
     );
     if (imagemPorta.complete && imagemPorta.naturalWidth > 0) {
-      this.gc.drawImage(
+      this.imagem(
         imagemPorta,
         this.porta.x - 5,
         this.porta.y - 4,
@@ -595,7 +606,6 @@ class MeuJogo extends JS_CG_2D_API {
       this.retangulo(this.porta, Estilo.PREENCHIDO);
     }
 
-    // Pedra do primeiro nível.
     if (this.pedraCaiu) {
       if (this.imgPedra.complete && this.imgPedra.naturalWidth > 0) {
         this.imagem(
@@ -626,7 +636,7 @@ class MeuJogo extends JS_CG_2D_API {
     this.retangulo(b.x - 4, b.y + 8, b.largura + 8, 8, Estilo.PREENCHIDO);
     if (imagem.complete && imagem.naturalWidth > 0) {
       const altura = ativo ? b.altura - 5 : imagem.naturalHeight;
-      this.gc.drawImage(
+      this.imagem(
         imagem,
         b.x + (b.largura - imagem.naturalWidth) / 2,
         b.y + b.altura - altura,
@@ -677,7 +687,7 @@ class MeuJogo extends JS_CG_2D_API {
       this.transladar(x * 2 + LARG_HEROI, 0);
       this.escalar(-1, 1);
     }
-    this.gc.drawImage(frame, desenhoX, desenhoY, largura, altura);
+    this.imagem(frame, desenhoX, desenhoY, largura, altura);
     if (noAr) {
       this.preenchimento("rgba(255, 120, 20, 0.18)");
       this.circulo(x - 2, y + 2, 38, 46, Estilo.PREENCHIDO);
